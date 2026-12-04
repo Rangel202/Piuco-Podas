@@ -6,18 +6,18 @@ Site da Piuco Podas, empresa de serviços profissionais de poda de árvores, com
 
 ## Sobre o projeto
 
-Projeto feito para cliente. É uma página única e responsiva, com SEO básico (título e descrição otimizados) e animações de entrada conforme a rolagem.
+Projeto feito para cliente. É uma página única e responsiva, com SEO básico (título e descrição otimizados), fundo claro e uma corda de escalada que desce pela página conforme a rolagem.
 
 ### Seções
 
-- **Início:** apresentação, chamadas para WhatsApp e urgência, com os anéis do tronco e a motosserra cortando o título
-- **Serviços:** palco animado em que a rolagem conduz a motosserra através de uma rodela para revelar cada serviço (com serragem, fumaça e som opcional)
-- **Diferenciais:** corte de tronco que acende um anel a cada motivo lido
-- **Normas:** NR-35 e NR-12 com checklist animado
-- **Trabalhos:** galeria horizontal presa à rolagem
+- **Início:** apresentação, chamadas para WhatsApp e urgência; a corda sai do topo e passa pelo botão do WhatsApp
+- **Serviços:** cinco serviços com foto real, cada um com um reel do Instagram colado na foto que abre o vídeo ali mesmo
+- **Diferenciais e Normas:** motivos para contratar, NR-35 e NR-12 como plaquetas de equipamento, cada seção com um reel
+- **Trabalhos:** casos reais com ficha técnica (altura, tempo, dano ao entorno)
+- **A Equipe em Ação:** grade com vídeos do perfil @piucopodas, carregados só quando a pessoa chega na seção
 - **Depoimentos, orçamento, perguntas frequentes e rodapé**
 
-O sistema visual (cores, tipografia e movimento) está descrito em `DESIGN.md`. Com "reduzir movimento" ativo no sistema, o site mostra tudo sem animações.
+Cada seção é presa à corda por um mosquetão, que fecha a trava quando a seção aparece. O sistema visual (cores, tipografia e movimento) está descrito em `DESIGN.md`. Com "reduzir movimento" ativo no sistema, a corda aparece inteira e o site mostra tudo sem animações.
 
 ## Tecnologias
 
@@ -38,9 +38,10 @@ git clone https://github.com/Rangel202/Piuco-Podas.git
 
 ```
 index.html   conteúdo da página
-css/         estilos e responsividade
-js/          interações e animações
-images/      fotos usadas no site
+css/         estilos (styles.css) e páginas institucionais (legal.css)
+js/          corda, vídeos do Instagram, formulário e interações
+img/         fotos e logo usadas no site
+fonts/       fonte Bricolage Grotesque
 ```
 
 ---
