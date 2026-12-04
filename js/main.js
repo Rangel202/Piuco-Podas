@@ -342,17 +342,6 @@
     atualiza();
   }
 
-  /* Faixa: duplica a lista para o loop ser contínuo (a cópia é só visual) */
-  function ativaFaixa() {
-    var trilho = pega('.faixa__trilho');
-    var lista = pega('.faixa__lista');
-    if (!trilho || !lista || semMovimento) return;
-    var copia = lista.cloneNode(true);
-    copia.setAttribute('aria-hidden', 'true');
-    trilho.appendChild(copia);
-    trilho.classList.add('anda');
-  }
-
   /* Carrossel: rolagem nativa com setas e teclado */
   function ativaCarrossel() {
     var trilho = pega('[data-carrossel]');
@@ -394,30 +383,6 @@
     });
   }
 
-  /* ------------------------------------------------------------------------
-     Motosserra e revelações ao rolar
-     ------------------------------------------------------------------------ */
-  var CORES_SERRAGEM = ['#e7c28b', '#f3dcae', '#d2a466', '#b98a52'];
-
-  function enchesSerragem() {
-    todos('.serragem').forEach(function (alvo) {
-      var frag = document.createDocumentFragment();
-      for (var i = 0; i < 16; i++) {
-        var g = document.createElement('i');
-        var ang = (Math.random() * 110 + 125) * Math.PI / 180; /* para trás e para baixo */
-        var dist = 40 + Math.random() * 70;
-        g.style.setProperty('--dx', (Math.cos(ang) * -dist).toFixed(0) + 'px');
-        g.style.setProperty('--dy', (Math.sin(ang) * -dist + 30).toFixed(0) + 'px');
-        g.style.setProperty('--s', (2 + Math.random() * 4).toFixed(1) + 'px');
-        g.style.setProperty('--d', (.35 + Math.random() * .4).toFixed(2) + 's');
-        g.style.setProperty('--atraso', (Math.random() * .5).toFixed(2) + 's');
-        g.style.setProperty('--r', (Math.random() * 540 - 270).toFixed(0) + 'deg');
-        g.style.setProperty('--c', CORES_SERRAGEM[i % CORES_SERRAGEM.length]);
-        frag.appendChild(g);
-      }
-      alvo.appendChild(frag);
-    });
-  }
 
   function observa(elementos, opcoes, aoEntrar) {
     if (!elementos.length) return;
@@ -438,264 +403,6 @@
   /* ------------------------------------------------------------------------
      Palco do corte: a rolagem empurra a serra através de cada rodela
      ------------------------------------------------------------------------ */
-  function trecho(t, a, b) { return Math.min(1, Math.max(0, (t - a) / (b - a))); }
-
-  /* Som do motor sintetizado na hora (só liga se a pessoa pedir) */
-  function criaMotor() {
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    var ctx = new Ctx();
-    var mestre = ctx.createGain(); mestre.gain.value = 0; mestre.connect(ctx.destination);
-    var filtro = ctx.createBiquadFilter(); filtro.type = 'lowpass'; filtro.frequency.value = 900; filtro.connect(mestre);
-    var osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 46;
-    var osc2 = ctx.createOscillator(); osc2.type = 'square'; osc2.frequency.value = 92;
-    var g2 = ctx.createGain(); g2.gain.value = .25;
-    osc.connect(filtro); osc2.connect(g2); g2.connect(filtro);
-    /* ronco irregular do motor de dois tempos */
-    var lfo = ctx.createOscillator(); lfo.frequency.value = 11;
-    var lfoG = ctx.createGain(); lfoG.gain.value = .35;
-    var trem = ctx.createGain(); trem.gain.value = .65;
-    lfo.connect(lfoG); lfoG.connect(trem.gain);
-    filtro.disconnect(); filtro.connect(trem); trem.connect(mestre);
-    /* ruído da corrente mordendo a madeira */
-    var buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    var d = buf.getChannelData(0);
-    for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    var ruido = ctx.createBufferSource(); ruido.buffer = buf; ruido.loop = true;
-    var banda = ctx.createBiquadFilter(); banda.type = 'bandpass'; banda.frequency.value = 2200; banda.Q.value = .8;
-    var gRuido = ctx.createGain(); gRuido.gain.value = 0;
-    ruido.connect(banda); banda.connect(gRuido); gRuido.connect(mestre);
-    [osc, osc2, lfo, ruido].forEach(function (n) { n.start(); });
-    var ligado = false;
-    return {
-      ligar: function () { ligado = true; ctx.resume(); mestre.gain.setTargetAtTime(.09, ctx.currentTime, .15); },
-      desligar: function () { ligado = false; mestre.gain.setTargetAtTime(0, ctx.currentTime, .1); },
-      acelera: function (v) {
-        if (!ligado) return;
-        var t = ctx.currentTime;
-        osc.frequency.setTargetAtTime(46 + v * 70, t, .08);
-        osc2.frequency.setTargetAtTime(92 + v * 140, t, .08);
-        lfo.frequency.setTargetAtTime(11 + v * 30, t, .08);
-        filtro.frequency.setTargetAtTime(900 + v * 1800, t, .08);
-        gRuido.gain.setTargetAtTime(v * .5, t, .05);
-      },
-      pausar: function () { if (ligado) mestre.gain.setTargetAtTime(0, ctx.currentTime, .1); },
-      retomar: function () { if (ligado) mestre.gain.setTargetAtTime(.09, ctx.currentTime, .15); }
-    };
-  }
-
-  function ativaPalco() {
-    var palco = pega('[data-palco]');
-    if (!palco || semMovimento) return;
-    var itens = todos('.servico', palco);
-    var n = itens.length;
-    if (!n) return;
-    var fixo = pega('.palco__fixo', palco);
-    var canvas = pega('.palco__serragem', palco);
-    var ctx = canvas.getContext('2d');
-    var marcas = todos('[data-ir]', palco);
-    var botaoSom = pega('.palco__som', palco);
-    palco.classList.add('palco--ativo');
-    palco.style.setProperty('--n', n);
-
-    var topo = 0, altura = 0, vh = 0, larg = 0, alt = 0, dpr = 1;
-    var atual = -1, ultimoCorte = itens.map(function () { return 0; });
-    var graos = [], monte = null, mctx = null, colunas = [], COL = 3;
-    var pedido = false, animando = false, ultimoT = 0, motor = null, visivel = false;
-    var cores = ['#e9c38a', '#f4ddb0', '#d4a564', '#c08a4e', '#a9733d'];
-
-    function medir() {
-      var r = palco.getBoundingClientRect();
-      topo = r.top + window.scrollY;
-      altura = palco.offsetHeight;
-      vh = window.innerHeight;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      larg = fixo.clientWidth; alt = fixo.clientHeight;
-      canvas.width = larg * dpr; canvas.height = alt * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      monte = document.createElement('canvas');
-      monte.width = canvas.width; monte.height = canvas.height;
-      mctx = monte.getContext('2d'); mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      colunas = new Array(Math.ceil(larg / COL) + 1).fill(0);
-      graos = [];
-    }
-
-    function solta(li, qtd) {
-      var rod = pega('.rodela', li).getBoundingClientRect();
-      var base = fixo.getBoundingClientRect();
-      var x = rod.right - base.left - rod.width * .04;
-      var y = rod.top + rod.height / 2 - base.top + 4;
-      for (var i = 0; i < qtd && graos.length < 700; i++) {
-        var lasca = Math.random() < .18;
-        graos.push({
-          x: x + Math.random() * 6, y: y + Math.random() * 6,
-          vx: 2 + Math.random() * 7, vy: -2.5 + Math.random() * 4,
-          s: lasca ? 3 + Math.random() * 4 : 1.2 + Math.random() * 2.4,
-          l: lasca, r: Math.random() * 6.28, vr: (Math.random() - .5) * .5,
-          c: cores[(Math.random() * cores.length) | 0]
-        });
-      }
-      if (!animando) { animando = true; ultimoT = performance.now(); requestAnimationFrame(passo); }
-    }
-
-    function assenta(g) {
-      var i = Math.max(0, Math.min(colunas.length - 1, Math.round(g.x / COL)));
-      /* escorrega para o vizinho mais baixo, como areia */
-      for (var k = 0; k < 6; k++) {
-        var esq = colunas[i - 1] === undefined ? 1e9 : colunas[i - 1];
-        var dir = colunas[i + 1] === undefined ? 1e9 : colunas[i + 1];
-        if (esq < colunas[i] - 2 && esq <= dir) i--;
-        else if (dir < colunas[i] - 2) i++;
-        else break;
-      }
-      var yChao = alt - colunas[i];
-      mctx.save();
-      mctx.translate(i * COL, yChao - g.s / 2);
-      mctx.rotate(g.r);
-      mctx.fillStyle = g.c;
-      if (g.l) mctx.fillRect(-g.s, -g.s * .3, g.s * 2, g.s * .6);
-      else mctx.fillRect(-g.s / 2, -g.s / 2, g.s, g.s);
-      mctx.restore();
-      if (colunas[i] < alt * .18) colunas[i] += g.s * .42;
-    }
-
-    function passo(t) {
-      var dt = Math.min(2.5, (t - ultimoT) / 16.67); ultimoT = t;
-      ctx.clearRect(0, 0, larg, alt);
-      ctx.drawImage(monte, 0, 0, larg, alt);
-      for (var i = graos.length - 1; i >= 0; i--) {
-        var g = graos[i];
-        g.vy += .42 * dt; g.vx *= Math.pow(.985, dt);
-        g.x += g.vx * dt; g.y += g.vy * dt; g.r += g.vr * dt;
-        var col = Math.max(0, Math.min(colunas.length - 1, Math.round(g.x / COL)));
-        if (g.x > larg + 10) { graos.splice(i, 1); continue; }
-        if (g.y >= alt - colunas[col] - g.s / 2) { assenta(g); graos.splice(i, 1); continue; }
-        ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.r); ctx.fillStyle = g.c;
-        if (g.l) ctx.fillRect(-g.s, -g.s * .3, g.s * 2, g.s * .6);
-        else ctx.fillRect(-g.s / 2, -g.s / 2, g.s, g.s);
-        ctx.restore();
-      }
-      if (graos.length) requestAnimationFrame(passo);
-      else animando = false;
-    }
-
-    function quadro() {
-      pedido = false;
-      var caixa = palco.getBoundingClientRect();
-      vh = window.innerHeight;
-      var p = Math.min(1, Math.max(0, -caixa.top / Math.max(1, caixa.height - vh)));
-      palco.classList.toggle('palco--rolou', p > .01);
-      var x = p * n;
-      var i = Math.min(n - 1, Math.floor(x));
-      var t = p >= 1 ? 1 : x - i;
-      if (i !== atual) {
-        itens.forEach(function (li, k) { li.classList.toggle('atual', k === i); });
-        marcas.forEach(function (b, k) { b.setAttribute('aria-current', k === i ? 'true' : 'false'); });
-        atual = i;
-      }
-      var li = itens[i];
-      var entra = trecho(t, 0, .1);
-      /* antes de fixar, a primeira rodela já vem entrando: sem tela vazia */
-      if (p <= 0 && i === 0) entra = Math.min(1, Math.max(0, 1 - caixa.top / (vh * .55)));
-      var corte = trecho(t, .12, .56);
-      var abre = trecho(t, .57, .78);
-      var sai = trecho(t, .56, .64);
-      var sx = corte <= 0 ? 1 + (1 - trecho(t, .02, .12)) * 1.3 : (1 - corte) + sai * 2;
-      var so = trecho(t, .02, .09) * (1 - trecho(t, .57, .63));
-      li.style.setProperty('--entra', entra.toFixed(3));
-      li.style.setProperty('--corte', corte.toFixed(3));
-      li.style.setProperty('--abre', (1 - Math.pow(1 - abre, 3)).toFixed(3));
-      li.style.setProperty('--sx', sx.toFixed(3));
-      li.style.setProperty('--so', so.toFixed(3));
-      li.classList.toggle('aberto', t > .7);
-      marcas.forEach(function (bt, k) {
-        var f = k < i ? 1 : k > i ? 0 : Math.min(1, t / .78);
-        bt.style.setProperty('--f', f.toFixed(3));
-      });
-
-      var dc = corte - ultimoCorte[i];
-      ultimoCorte[i] = corte;
-      var cortando = dc > 0 && corte > 0 && corte < 1;
-      if (cortando) {
-        solta(li, Math.min(60, Math.ceil(dc * 520)));
-        li.style.setProperty('--tx', ((Math.random() - .5) * 3).toFixed(1) + 'px');
-        li.style.setProperty('--ty', ((Math.random() - .5) * 3).toFixed(1) + 'px');
-      } else {
-        li.style.setProperty('--tx', '0px'); li.style.setProperty('--ty', '0px');
-      }
-      if (motor && cortando) {
-        motor.acelera(Math.min(1, .35 + dc * 30));
-        clearTimeout(quadro.calma);
-        quadro.calma = setTimeout(function () { motor.acelera(0); }, 140);
-      }
-    }
-
-    function pede() { if (!pedido) { pedido = true; requestAnimationFrame(quadro); } }
-    medir(); quadro();
-    window.addEventListener('scroll', pede, { passive: true });
-    var tempo;
-    window.addEventListener('resize', function () {
-      clearTimeout(tempo);
-      tempo = setTimeout(function () { medir(); quadro(); }, 150);
-    });
-    window.addEventListener('load', function () { medir(); quadro(); });
-
-    /* teclado: ao focar um link de outro serviço, o palco vai até ele já aberto */
-    itens.forEach(function (li, k) {
-      li.addEventListener('focusin', function () {
-        if (k === atual && li.classList.contains('aberto')) return;
-        setTimeout(function () {
-          var caixa = palco.getBoundingClientRect();
-          window.scrollTo({ top: caixa.top + window.scrollY + (caixa.height - window.innerHeight) * ((k + .86) / n), behavior: 'instant' });
-        }, 30);
-      });
-    });
-
-    marcas.forEach(function (b) {
-      b.addEventListener('click', function () {
-        var k = parseInt(b.getAttribute('data-ir'), 10);
-        var caixa = palco.getBoundingClientRect();
-        var alvo = caixa.top + window.scrollY + (caixa.height - window.innerHeight) * ((k + .86) / n);
-        window.scrollTo({ top: alvo, behavior: 'smooth' });
-      });
-    });
-
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(function (e) {
-        visivel = e[0].isIntersecting;
-        if (!motor) return;
-        if (visivel) motor.retomar(); else motor.pausar();
-      }).observe(palco);
-    }
-    botaoSom.addEventListener('click', function () {
-      var ligar = botaoSom.getAttribute('aria-pressed') !== 'true';
-      if (ligar && !motor) motor = criaMotor();
-      if (!motor) return;
-      if (ligar) motor.ligar(); else motor.desligar();
-      botaoSom.setAttribute('aria-pressed', String(ligar));
-      botaoSom.textContent = ligar ? 'Desligar som da motosserra' : 'Ligar som da motosserra';
-    });
-  }
-
-  /* Anuário: o motivo lido acende o anel correspondente */
-  function ativaAnuario() {
-    var itens = todos('.motivos li');
-    var aneis = todos('.anuario__anel');
-    if (!itens.length || !aneis.length) return;
-    function acende(k) {
-      itens.forEach(function (li, j) { li.classList.toggle('ativo', j === k); });
-      aneis.forEach(function (a, j) { a.classList.toggle('ativo', j <= k); });
-    }
-    if (!('IntersectionObserver' in window)) { itens.forEach(function (li) { li.classList.add('ativo'); }); return; }
-    acende(0);
-    var obs = new IntersectionObserver(function (entradas) {
-      entradas.forEach(function (e) {
-        if (e.isIntersecting) acende(itens.indexOf(e.target));
-      });
-    }, { rootMargin: '-45% 0px -45% 0px' });
-    itens.forEach(function (li) { obs.observe(li); });
-  }
-
   function contaNumero(dd) {
     var m = /^(\d+)(.*)$/.exec(dd.textContent.trim());
     if (!m || semMovimento) return;
@@ -713,160 +420,181 @@
     requestAnimationFrame(passo);
   }
 
-  function ativaRevelacoes() {
-    var mapa = [
-      ['.secao .titulo', 'corte'],
-      ['.cabeca__lead, .sobre__manifesto, .rodape-secao, .emergencia, .depo, .ficha, .orcamento__pitch, .faq__item, .faq__apoio, .rodape__grade > *', 'sobe'],
-      ['.caso__foto', 'foto']
-    ];
-    mapa.forEach(function (par) {
-      todos(par[0]).forEach(function (el) {
-        if (!el.hasAttribute('data-revela')) el.setAttribute('data-revela', par[1]);
+
+  /* ------------------------------------------------------------------------
+     A corda: um só traço do topo ao rodapé, preso por um mosquetão em cada
+     seção. Vai sendo "dada" conforme a rolagem desce.
+     ------------------------------------------------------------------------ */
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, pai) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (pai) pai.appendChild(n);
+    return n;
+  }
+
+  function ativaCorda() {
+    var wrap = pega('.descida');
+    var svg = pega('.corda');
+    if (!wrap || !svg) return;
+    var revela = null, mosqs = [], altura = 0, pedido = false;
+
+    function desenha() {
+      var base = wrap.getBoundingClientRect();
+      var topoW = base.top + window.scrollY;
+      var W = wrap.clientWidth;
+      altura = wrap.offsetHeight;
+      svg.setAttribute('width', W); svg.setAttribute('height', altura);
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + altura);
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+      var caixa = pega('.hero .caixa').getBoundingClientRect();
+      var estreito = W < 900;
+      var pista = Math.max(estreito ? 9 : 14, caixa.left - base.left - (estreito ? 12 : 30));
+
+      var pontos = [{ x: pista, y: 0, tipo: 'ini' }];
+      todos('[data-no]', wrap).forEach(function (n) {
+        var r = n.getBoundingClientRect();
+        var y = r.top - base.top;
+        if (n.getAttribute('data-no') === 'passa') {
+          /* fica na pista até a borda do botão e só então entra nele */
+          pontos.push({ x: pista, y: y - 6, tipo: 'reto' });
+          pontos.push({ x: r.left - base.left + 26, y: y + r.height / 2, tipo: 'passa' });
+          pontos.push({ x: pista, y: y + r.height + 6, tipo: 'reto' });
+        } else {
+          pontos.push({ x: pista, y: y + 12, tipo: 'mosq' });
+        }
+      });
+      pontos.push({ x: pista, y: altura, tipo: 'fim' });
+
+      /* a corda tem folga: entre mosquetões ela barriga um pouco para os lados */
+      var d = 'M' + pontos[0].x + ' ' + pontos[0].y;
+      for (var i = 1; i < pontos.length; i++) {
+        var a = pontos[i - 1], b = pontos[i];
+        var dy = b.y - a.y;
+        var folga = (a.x === b.x && dy > 80) ? Math.min(16, dy * .03) * (i % 2 ? 1 : -1) : 0;
+        d += ' C' + (a.x + folga).toFixed(1) + ' ' + (a.y + dy * .45).toFixed(1) + ' ' +
+             (b.x + folga).toFixed(1) + ' ' + (b.y - dy * .45).toFixed(1) + ' ' + b.x.toFixed(1) + ' ' + b.y.toFixed(1);
+      }
+
+      var defs = el('defs', {}, svg);
+      var clip = el('clipPath', { id: 'corda-revela' }, defs);
+      revela = el('rect', { x: -40, y: 0, width: W + 80, height: semMovimento ? altura : 0 }, clip);
+      var g = el('g', { 'clip-path': 'url(#corda-revela)' }, svg);
+      el('path', { d: d, 'class': 'corda__sombra', transform: 'translate(2 3)' }, g);
+      el('path', { d: d, 'class': 'corda__base' }, g);
+      el('path', { d: d, 'class': 'corda__trama' }, g);
+      el('path', { d: d, 'class': 'corda__trama2' }, g);
+
+      mosqs = [];
+      pontos.forEach(function (p) {
+        if (p.tipo !== 'mosq') return;
+        var m = el('g', { 'class': 'mosq', transform: 'translate(' + (p.x - 11) + ' ' + (p.y - 18) + ')' }, g);
+        el('path', { 'class': 'mosq__corpo', d: 'M7 2 H15 C20 2 22 6 22 10 V26 C22 31 18 34 13 34 H9 C4 34 1 31 1 26 V9 C1 5 3 2 7 2 Z' }, m);
+        el('path', { 'class': 'mosq__gatilho', d: 'M22 9 L22 25' }, m);
+        mosqs.push({ g: m, y: p.y });
+      });
+      anda();
+    }
+
+    function anda() {
+      pedido = false;
+      if (!revela) return;
+      var base = wrap.getBoundingClientRect();
+      var ate = semMovimento ? altura : Math.min(altura, -base.top + window.innerHeight * .82);
+      revela.setAttribute('height', Math.max(0, ate));
+      mosqs.forEach(function (m) { m.g.classList.toggle('fechado', m.y < ate - 30); });
+    }
+
+    window.addEventListener('scroll', function () {
+      if (!pedido) { pedido = true; requestAnimationFrame(anda); }
+    }, { passive: true });
+    var tempo;
+    function refaz() { clearTimeout(tempo); tempo = setTimeout(desenha, 120); }
+    window.addEventListener('resize', refaz);
+    window.addEventListener('load', desenha);
+    if ('ResizeObserver' in window) new ResizeObserver(refaz).observe(wrap);
+    desenha();
+  }
+
+  /* ------------------------------------------------------------------------
+     Instagram: embed oficial. O script do Instagram só é baixado quando um
+     vídeo chega perto da tela (ou quando a pessoa toca num reel).
+     ------------------------------------------------------------------------ */
+  var instaPromessa = null;
+  function carregaInsta() {
+    if (instaPromessa) return instaPromessa;
+    instaPromessa = new Promise(function (ok, falha) {
+      var s = document.createElement('script');
+      s.src = 'https://www.instagram.com/embed.js';
+      s.async = true;
+      s.onload = function () { ok(); };
+      s.onerror = falha;
+      document.body.appendChild(s);
+    });
+    return instaPromessa;
+  }
+  function blocoInsta(id) {
+    var b = document.createElement('blockquote');
+    b.className = 'instagram-media';
+    b.setAttribute('data-instgrm-permalink', 'https://www.instagram.com/reel/' + id + '/?utm_source=ig_embed&utm_campaign=loading');
+    b.setAttribute('data-instgrm-version', '14');
+    b.style.cssText = 'background:#fff;border:0;margin:0 auto;max-width:540px;min-width:280px;width:100%;';
+    var a = document.createElement('a');
+    a.href = 'https://www.instagram.com/reel/' + id + '/';
+    a.target = '_blank'; a.rel = 'noopener';
+    a.textContent = 'Ver este vídeo no Instagram';
+    b.appendChild(a);
+    return b;
+  }
+  function processa() { if (window.instgrm && window.instgrm.Embeds) window.instgrm.Embeds.process(); }
+
+  function ativaEmbeds() {
+    var alvos = todos('[data-embed]');
+    function liga(fig) {
+      if (fig.classList.contains('carregado')) return;
+      fig.classList.add('carregado');
+      fig.appendChild(blocoInsta(fig.getAttribute('data-embed')));
+      carregaInsta().then(processa, function () { fig.classList.remove('carregado'); });
+    }
+    if (!('IntersectionObserver' in window)) { alvos.forEach(liga); return; }
+    var obs = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { obs.unobserve(e.target); liga(e.target); } });
+    }, { rootMargin: '700px 0px' });
+    alvos.forEach(function (f) { obs.observe(f); });
+  }
+
+  function ativaVisor() {
+    var visor = pega('.visor');
+    if (!visor || typeof visor.showModal !== 'function') return;
+    var palco = pega('[data-visor-palco]', visor);
+    var titulo = pega('[data-visor-titulo]', visor);
+    var volta = null;
+    todos('[data-reel]').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        e.preventDefault();
+        volta = a;
+        titulo.textContent = a.getAttribute('data-legenda') || 'Vídeo do Instagram';
+        palco.innerHTML = '';
+        palco.appendChild(blocoInsta(a.getAttribute('data-reel')));
+        visor.showModal();
+        carregaInsta().then(processa, function () { window.open(a.href, '_blank', 'noopener'); visor.close(); });
       });
     });
-    /* atraso em cascata para itens irmãos */
-    todos('.depo, .faq__item').forEach(function (el) {
-      var i = Array.prototype.indexOf.call(el.parentNode.children, el);
-      el.style.transitionDelay = (Math.min(i, 6) * 70) + 'ms';
-    });
+    function fecha() { visor.close(); }
+    pega('[data-visor-fechar]', visor).addEventListener('click', fecha);
+    visor.addEventListener('click', function (e) { if (e.target === visor) fecha(); });
+    visor.addEventListener('close', function () { palco.innerHTML = ''; if (volta) volta.focus(); });
+  }
 
-    /* Itens revelados por clip-path têm área zero antes de aparecer, e o
-       IntersectionObserver não os enxerga. Para eles, observa o elemento pai. */
-    var revelados = todos('[data-revela], .norma');
-    var recortados = revelados.filter(function (el) {
-      var r = el.getAttribute('data-revela');
-      return r === 'corte' || r === 'foto';
-    });
-    observa(revelados.filter(function (el) { return recortados.indexOf(el) < 0; }),
-      { threshold: 0.15, rootMargin: '0px 0px -8% 0px' },
-      function (el) { el.classList.add('visivel'); });
-
-    var porPai = new Map();
-    recortados.forEach(function (el) {
-      var pai = el.parentElement;
-      if (!porPai.has(pai)) porPai.set(pai, []);
-      porPai.get(pai).push(el);
-    });
-    /* threshold 0: o pai pode ser bem maior que a tela */
-    observa(Array.from(porPai.keys()), { threshold: 0, rootMargin: '0px 0px -12% 0px' }, function (pai) {
-      porPai.get(pai).forEach(function (el) { el.classList.add('visivel'); });
-    });
+  /* Títulos sobem uma vez; números dos casos contam */
+  function ativaRevelacoes() {
+    var titulos = todos('.secao .titulo, .servico h3, .caso h3');
+    titulos.forEach(function (t) { t.setAttribute('data-revela', ''); });
+    observa(titulos, { threshold: 0, rootMargin: '0px 0px -10% 0px' }, function (t) { t.classList.add('visivel'); });
     observa(todos('.caso'), { threshold: 0.35 }, function (caso) {
-      caso.classList.add('visivel');
       todos('.amostra dd', caso).forEach(contaNumero);
     });
-  }
-
-  /* Jornada: progresso no topo, altímetro de corda e profundidade do topo */
-  function ativaJornada() {
-    var raiz = document.documentElement;
-    var topo = document.getElementById('topo');
-    var hero = pega('.hero');
-    var alt = pega('.altimetro');
-    var leitura = pega('.altimetro__leitura');
-    var marcas = pega('.altimetro__marcas');
-    var ALTURA = 18, ultimo = -1, pedido = false;
-    function marcaSecoes() {
-      if (!marcas) return;
-      var total = Math.max(1, raiz.scrollHeight - window.innerHeight);
-      marcas.innerHTML = '';
-      todos('main > section, body > section').forEach(function (s) {
-        var y = s.getBoundingClientRect().top + window.scrollY;
-        var i = document.createElement('i');
-        i.style.top = (Math.min(1, y / total) * 100).toFixed(2) + '%';
-        marcas.appendChild(i);
-      });
-    }
-    function quadro() {
-      pedido = false;
-      var total = Math.max(1, raiz.scrollHeight - window.innerHeight);
-      var p = Math.min(1, Math.max(0, window.scrollY / total));
-      if (topo) topo.style.setProperty('--prog', p.toFixed(4));
-      if (alt) {
-        alt.style.setProperty('--prog', p.toFixed(4));
-        alt.style.setProperty('--alt-vis', window.scrollY > 40 ? '1' : '0');
-        var m = Math.round(ALTURA * (1 - p));
-        if (m !== ultimo && leitura) { ultimo = m; leitura.textContent = m + ' m'; }
-      }
-      if (hero && !semMovimento) {
-        var h = hero.offsetHeight || 1;
-        var r = Math.min(1, Math.max(0, window.scrollY / h));
-        hero.style.setProperty('--rola', r.toFixed(4));
-      }
-    }
-    function pede() { if (!pedido) { pedido = true; requestAnimationFrame(quadro); } }
-    window.addEventListener('scroll', pede, { passive: true });
-    var tempo;
-    window.addEventListener('resize', function () {
-      clearTimeout(tempo);
-      tempo = setTimeout(function () { marcaSecoes(); pede(); }, 200);
-    });
-    window.addEventListener('load', function () { marcaSecoes(); pede(); });
-    marcaSecoes(); quadro();
-  }
-
-  /* Trabalhos: galeria horizontal presa à rolagem (telas largas, com movimento) */
-  function ativaCasos() {
-    var palco = pega('[data-casos]');
-    if (!palco || semMovimento) return;
-    var fixo = pega('.casos-palco__fixo', palco);
-    var trilho = pega('.casos', palco);
-    var itens = todos('.caso', palco);
-    var barra = pega('.casos-palco__progresso', palco);
-    var n = itens.length;
-    if (n < 2) return;
-    var largo = window.matchMedia('(min-width: 900px)');
-    var ativo = false, pedido = false, w = 0;
-    function quadro() {
-      pedido = false;
-      if (!ativo) return;
-      var caixa = palco.getBoundingClientRect();
-      var p = Math.min(1, Math.max(0, -caixa.top / Math.max(1, caixa.height - window.innerHeight)));
-      /* um respiro parado em cada caso: a posição anda em degraus suaves */
-      var x = p * (n - 1), k = Math.floor(x), f = x - k;
-      var suave = f < .2 ? 0 : f > .8 ? 1 : (f - .2) / .6;
-      suave = suave * suave * (3 - 2 * suave);
-      var pos = Math.min(n - 1, k + suave);
-      palco.style.setProperty('--tx', (-pos * w).toFixed(1) + 'px');
-      if (barra) barra.style.setProperty('--p', p.toFixed(4));
-      itens.forEach(function (li, j) {
-        li.style.setProperty('--perto', Math.max(0, 1 - Math.abs(j - pos)).toFixed(3));
-      });
-    }
-    function pede() { if (!pedido) { pedido = true; requestAnimationFrame(quadro); } }
-    function liga() {
-      ativo = largo.matches;
-      palco.classList.toggle('casos--ativo', ativo);
-      if (!ativo) {
-        palco.style.removeProperty('--tx');
-        itens.forEach(function (li) { li.style.removeProperty('--perto'); });
-        return;
-      }
-      palco.style.setProperty('--n', n);
-      w = fixo.clientWidth;
-      palco.style.setProperty('--w', w + 'px');
-      quadro();
-    }
-    window.addEventListener('scroll', pede, { passive: true });
-    var tempo;
-    window.addEventListener('resize', function () {
-      clearTimeout(tempo);
-      tempo = setTimeout(liga, 150);
-    });
-    if (largo.addEventListener) largo.addEventListener('change', liga);
-    /* teclado: focar um link de um caso leva a rolagem até ele */
-    itens.forEach(function (li, k) {
-      li.addEventListener('focusin', function () {
-        if (!ativo) return;
-        setTimeout(function () {
-          fixo.scrollLeft = 0;
-          var caixa = palco.getBoundingClientRect();
-          var alvo = caixa.top + window.scrollY + (caixa.height - window.innerHeight) * (k / (n - 1));
-          window.scrollTo({ top: alvo, behavior: 'instant' });
-        }, 30);
-      });
-    });
-    liga();
   }
 
   function ativaAno() {
@@ -879,14 +607,11 @@
     ativaModal();
     ativaFormulario();
     ativaTopo();
-    ativaFaixa();
     ativaCarrossel();
     ativaFaq();
-    if (!semMovimento) enchesSerragem();
-    ativaPalco();
-    ativaAnuario();
-    ativaJornada();
-    ativaCasos();
+    ativaCorda();
+    ativaEmbeds();
+    ativaVisor();
     ativaRevelacoes();
     ativaAno();
   }
